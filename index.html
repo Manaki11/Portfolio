@@ -764,6 +764,75 @@
     }
 
     /* Contact */
+    .contact-form {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .cf-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px 16px;
+    }
+
+    .cf-wide {
+      grid-column: 1 / -1;
+    }
+
+    .contact-form label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: var(--text);
+      font-size: 0.9375rem;
+      font-weight: 600;
+    }
+
+    .contact-form input,
+    .contact-form select,
+    .contact-form textarea {
+      font: inherit;
+      font-weight: 400;
+      color: var(--strong);
+      background: var(--field);
+      border: 2px solid var(--line-strong);
+      border-radius: 6px;
+      padding: 10px 12px;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .contact-form textarea {
+      resize: vertical;
+    }
+
+    .contact-form input:focus,
+    .contact-form select:focus,
+    .contact-form textarea:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .cf-honey {
+      position: absolute;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+
+    .contact-form button[type="submit"] {
+      align-self: center;
+      min-width: 220px;
+    }
+
+    @media (max-width: 600px) {
+      .cf-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
     .contact-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -1317,8 +1386,44 @@
         <div class="contact-body">
           <h2 id="titre-contact">Confier un montage</h2>
           <p class="contact-lead">Envoie-moi le lien de ta chaîne, le format, le volume par mois et le délai souhaité. Réponse sous 24 heures.</p>
+          <form class="contact-form" action="https://formsubmit.co/markop@laposte.net" method="POST">
+            <input type="hidden" name="_subject" value="Nouvelle demande de montage">
+            <input type="hidden" name="_template" value="table">
+            <input type="hidden" name="_captcha" value="false">
+            <input type="text" name="_honey" class="cf-honey" tabindex="-1" autocomplete="off" aria-hidden="true">
+            <div class="cf-grid">
+              <label>Nom
+                <input type="text" name="nom" required autocomplete="name">
+              </label>
+              <label>Email ou Instagram
+                <input type="text" name="contact" required placeholder="vous@mail.com ou @compte">
+              </label>
+              <label class="cf-wide">Lien de ta chaîne
+                <input type="url" name="chaine" placeholder="https://www.youtube.com/@...">
+              </label>
+              <label>Format
+                <select name="format">
+                  <option>Vidéo longue</option>
+                  <option>Shorts</option>
+                  <option>Les deux</option>
+                </select>
+              </label>
+              <label>Volume
+                <select name="volume">
+                  <option>Une vidéo</option>
+                  <option>Plusieurs par mois</option>
+                </select>
+              </label>
+              <label>Délai souhaité
+                <input type="text" name="delai" placeholder="Ex. 2 semaines">
+              </label>
+              <label class="cf-wide">Détails du projet
+                <textarea name="message" rows="5"></textarea>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary">Envoyer ma demande</button>
+          </form>
           <div class="actions">
-            <a href="mailto:markop@laposte.net?subject=Demande%20de%20montage&amp;body=Bonjour%2C%0D%0A%0D%0ALien%20de%20ma%20cha%C3%AEne%20%3A%20%0D%0AFormat%20(vid%C3%A9o%20longue%2C%20Shorts%20ou%20les%20deux)%20%3A%20%0D%0AVolume%20par%20mois%20%3A%20%0D%0AD%C3%A9lai%20souhait%C3%A9%20%3A%20%0D%0A%0D%0AD%C3%A9tails%20%3A%20%0D%0A" class="btn btn-primary">M'écrire par e-mail</a>
             <button type="button" id="copy-email" class="btn btn-secondary mono" data-email="markop@laposte.net">markop@laposte.net</button>
           </div>
           <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
