@@ -1455,7 +1455,7 @@
                 timer = setTimeout(function() {
                   status.hidden = true;
                   status.textContent = '';
-                }, 5000);
+                }, type === 'ok' ? 5000 : 12000);
               }
 
               form.addEventListener('submit', function(e) {
@@ -1473,11 +1473,18 @@
                       form.reset();
                       show('Message bien envoyé ✓', 'ok');
                     } else {
-                      throw new Error('refused');
+                      throw new Error(data.message || '');
                     }
                   })
-                  .catch(function() {
-                    show("Échec de l'envoi. Réessaie ou écris à markop@laposte.net", 'err');
+                  .catch(function(err) {
+                    var reason = (err && err.message) || '';
+                    if (location.protocol === 'file:' || /web server/i.test(reason)) {
+                      show("L'envoi ne marche que depuis le site en ligne, pas depuis le fichier ouvert sur l'ordinateur.", 'err');
+                    } else if (/activat/i.test(reason)) {
+                      show('Formulaire pas encore activé : clique sur le lien « Activate Form » reçu par mail de FormSubmit.', 'err');
+                    } else {
+                      show("Échec de l'envoi" + (reason ? ' (' + reason + ')' : '') + '. Réessaie ou écris à markop@laposte.net', 'err');
+                    }
                   })
                   .finally(function() {
                     btn.disabled = false;
