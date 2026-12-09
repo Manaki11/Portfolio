@@ -764,94 +764,9 @@
     }
 
     /* Contact */
-    .contact-form {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .cf-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px 16px;
-    }
-
-    .cf-wide {
-      grid-column: 1 / -1;
-    }
-
-    .contact-form label {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      color: var(--text);
-      font-size: 0.9375rem;
-      font-weight: 600;
-    }
-
-    .contact-form input,
-    .contact-form select,
-    .contact-form textarea {
-      font: inherit;
-      font-weight: 400;
-      color: var(--strong);
-      background: var(--field);
-      border: 2px solid var(--line-strong);
-      border-radius: 6px;
-      padding: 10px 12px;
-      min-width: 0;
-      width: 100%;
-    }
-
-    .contact-form textarea {
-      resize: vertical;
-    }
-
-    .contact-form input:focus,
-    .contact-form select:focus,
-    .contact-form textarea:focus {
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
-    }
-
-    .form-status {
-      margin: 0;
-      font-size: 0.9375rem;
-      font-weight: 600;
-      text-align: center;
-    }
-
-    .form-status.ok {
-      color: #4ade80;
-    }
-
-    .form-status.err {
-      color: #f87171;
-    }
-
-    .cf-honey {
-      position: absolute;
-      left: -9999px;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-    }
-
-    .contact-form button[type="submit"] {
-      align-self: center;
-      min-width: 220px;
-    }
-
-    @media (max-width: 600px) {
-      .cf-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-    }
-
     .contact-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      grid-auto-rows: max-content;
       align-content: start;
       gap: 8px;
       width: min(calc(100vw - 16px), 560px);
@@ -1401,99 +1316,10 @@
         <div class="ptabs"><span class="ptab">Exporter</span><span class="ptab-r mono">Réponse sous 24 heures</span></div>
         <div class="contact-body">
           <h2 id="titre-contact">Confier un montage</h2>
-          <p class="contact-lead">Envoie-moi le lien de ta chaîne, le format, le volume par mois et le délai souhaité. Réponse sous 24 heures.</p>
-          <form class="contact-form" action="https://formsubmit.co/markop@laposte.net" method="POST">
-            <input type="hidden" name="_subject" value="Nouvelle demande de montage">
-            <input type="hidden" name="_template" value="table">
-            <input type="hidden" name="_captcha" value="false">
-            <input type="text" name="_honey" class="cf-honey" tabindex="-1" autocomplete="off" aria-hidden="true">
-            <div class="cf-grid">
-              <label>Nom
-                <input type="text" name="nom" required autocomplete="name">
-              </label>
-              <label>Email ou Instagram
-                <input type="text" name="contact" required placeholder="vous@mail.com ou @compte">
-              </label>
-              <label class="cf-wide">Lien de ta chaîne
-                <input type="url" name="chaine" placeholder="https://www.youtube.com/@...">
-              </label>
-              <label>Format
-                <select name="format">
-                  <option>Vidéo longue</option>
-                  <option>Shorts</option>
-                  <option>Les deux</option>
-                </select>
-              </label>
-              <label>Volume
-                <select name="volume">
-                  <option>Une vidéo</option>
-                  <option>Plusieurs par mois</option>
-                </select>
-              </label>
-              <label>Délai souhaité
-                <input type="text" name="delai" placeholder="Ex. 2 semaines">
-              </label>
-              <label class="cf-wide">Détails du projet
-                <textarea name="message" rows="5"></textarea>
-              </label>
-            </div>
-            <button type="submit" class="btn btn-primary">Envoyer ma demande</button>
-            <p class="form-status" id="form-status" role="status" aria-live="polite" hidden></p>
-          </form>
-          <script>
-            (function() {
-              var form = document.querySelector('.contact-form');
-              var status = document.getElementById('form-status');
-              var timer = null;
-              if (!form || !status) return;
-
-              function show(message, type) {
-                status.textContent = message;
-                status.className = 'form-status ' + type;
-                status.hidden = false;
-                clearTimeout(timer);
-                timer = setTimeout(function() {
-                  status.hidden = true;
-                  status.textContent = '';
-                }, type === 'ok' ? 5000 : 12000);
-              }
-
-              form.addEventListener('submit', function(e) {
-                e.preventDefault();
-                var btn = form.querySelector('button[type="submit"]');
-                btn.disabled = true;
-                fetch(form.action.replace('formsubmit.co/', 'formsubmit.co/ajax/'), {
-                  method: 'POST',
-                  headers: { 'Accept': 'application/json' },
-                  body: new FormData(form)
-                })
-                  .then(function(r) { return r.json().catch(function() { return {}; }); })
-                  .then(function(data) {
-                    if (data.success === true || data.success === 'true') {
-                      form.reset();
-                      show('Message bien envoyé ✓', 'ok');
-                    } else {
-                      throw new Error(data.message || '');
-                    }
-                  })
-                  .catch(function(err) {
-                    var reason = (err && err.message) || '';
-                    if (location.protocol === 'file:' || /web server/i.test(reason)) {
-                      show("L'envoi ne marche que depuis le site en ligne, pas depuis le fichier ouvert sur l'ordinateur.", 'err');
-                    } else if (/activat/i.test(reason)) {
-                      show('Formulaire pas encore activé : clique sur le lien « Activate Form » reçu par mail de FormSubmit.', 'err');
-                    } else {
-                      show("Échec de l'envoi" + (reason ? ' (' + reason + ')' : '') + '. Réessaie ou écris à markop@laposte.net', 'err');
-                    }
-                  })
-                  .finally(function() {
-                    btn.disabled = false;
-                  });
-              });
-            })();
-          </script>
+          <p class="contact-lead">Écris-moi par e-mail avec le lien de ta chaîne, le format, le volume par mois et le délai souhaité. Réponse sous 24 heures.</p>
+          <p class="contact-lead">Voici mon adresse, clique dessus pour la copier :</p>
           <div class="actions">
-            <button type="button" id="copy-email" class="btn btn-secondary mono" data-email="markop@laposte.net">markop@laposte.net</button>
+            <button type="button" id="copy-email" class="btn btn-primary mono" data-email="markop@laposte.net">markop@laposte.net</button>
           </div>
           <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
         </div>
@@ -1521,7 +1347,7 @@
           <p><strong>Hébergeur :</strong> GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, États-Unis, +1 877 448 4820.</p>
           <p><strong>Cookies et mesure d'audience :</strong> ce site ne dépose aucun cookie et n'utilise aucun outil de mesure d'audience.</p>
           <p><strong>Services tiers :</strong> les polices de caractères sont chargées depuis Google Fonts, ce qui transmet votre adresse IP à Google. Les vidéos sont hébergées par YouTube (domaine youtube-nocookie.com) et ne se chargent que lorsque vous cliquez sur « Lire » ; YouTube traite alors des données selon sa propre politique de confidentialité.</p>
-          <p><strong>Vos messages :</strong> si vous me contactez par le formulaire, les données saisies (nom, adresse e-mail ou compte Instagram, lien de chaîne, détails du projet) sont transmises par e-mail via le service FormSubmit (formsubmit.co), un prestataire tiers qui achemine le message jusqu'à ma boîte mail. Elles servent uniquement à répondre à votre demande. Vous pouvez demander leur suppression à tout moment à l'adresse markop@laposte.net.</p>
+          <p><strong>Vos messages :</strong> si vous m'écrivez, votre adresse e-mail et votre message servent uniquement à répondre à votre demande. Vous pouvez demander leur suppression à tout moment à la même adresse.</p>
         </div>
       </details>
       <span class="links"><a class="mono" href="mailto:markop@laposte.net" style="color: var(--accent-text);">markop@laposte.net</a></span>
