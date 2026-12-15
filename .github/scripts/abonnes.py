@@ -1,4 +1,4 @@
-"""Met à jour le nombre d'abonnés des chaînes listées dans index.html.
+"""Met à jour le nombre d'abonnés des chaînes listées dans src/data/channels.json.
 
 Utilise l'API YouTube Data si le secret YOUTUBE_API_KEY est défini,
 sinon lit le compteur affiché sur la page publique de la chaîne.
@@ -11,11 +11,7 @@ import sys
 import urllib.parse
 import urllib.request
 
-PAGE = 'index.html'
-ROW = re.compile(
-    r'(href="https://www\.youtube\.com/@(?P<handle>[\w.-]+)"[^\n]*?'
-    r'<span class="ch-subs mono">)(?P<subs>[^<]*)(</span>)'
-)
+DATA = 'src/data/channels.json'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
 
@@ -70,32 +66,30 @@ def parse_fr(text):
 
 def main():
     key = os.environ.get('YOUTUBE_API_KEY', '').strip()
-    with open(PAGE, encoding='utf-8') as f:
-        page = f.read()
+    with open(DATA, encoding='utf-8') as f:
+        channels = json.load(f)
 
     failures = 0
-
-    def update(match):
-        nonlocal failures
-        handle = match.group('handle')
+    for channel in channels:
+        handle = channel['handle']
         try:
             count = via_api(handle, key) if key else via_page(handle)
-            old = parse_fr(match.group('subs'))
+            old = parse_fr(channel['subs'])
             if old and not old / 2 <= count <= old * 2:
                 raise ValueError(f'{count} trop éloigné de la valeur actuelle, vérification manuelle nécessaire')
         except Exception as error:
             failures += 1
-            print(f'@{handle} : échec ({error}), valeur conservée : {match.group("subs")}')
-            return match.group(0)
+            print(f'@{handle} : échec ({error}), valeur conservée : {channel["subs"]}')
+            continue
         new = format_fr(count)
-        print(f'@{handle} : {match.group("subs")} -> {new}')
-        return match.group(1) + new + match.group(4)
+        print(f'@{handle} : {channel["subs"]} -> {new}')
+        channel['subs'] = new
 
-    page, rows = ROW.subn(update, page)
-    with open(PAGE, 'w', encoding='utf-8') as f:
-        f.write(page)
+    # Même mise en forme que le fichier d'origine : aucun changement si les chiffres sont identiques
+    with open(DATA, 'w', encoding='utf-8') as f:
+        f.write(json.dumps(channels, indent=2, ensure_ascii=False) + '\n')
 
-    if rows == 0 or failures == rows:
+    if not channels or failures == len(channels):
         sys.exit('Aucune chaîne mise à jour')
 
 

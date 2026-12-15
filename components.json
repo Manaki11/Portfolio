@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/index.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "aliases": {
+    "components": "@/components",
+    "utils": "@/lib/utils",
+    "ui": "@/components/ui",
+    "lib": "@/lib",
+    "hooks": "@/hooks"
+  },
+  "iconLibrary": "lucide",
+  "registries": {
+    "@uistacks": "https://uistacks.dev/r/{name}.json",
+    "@uistacks-pro": {
+      "url": "https://uistacks.dev/r/pro/{name}.json",
+      "headers": { "Authorization": "Bearer ${UISTACKS_LICENSE_KEY}" }
+    }
+  }
+}

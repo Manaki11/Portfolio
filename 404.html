@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,87 +12,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { background-color: #141414; color: #d9d9d9; }
-    body {
-      font-family: 'Source Sans 3', system-ui, sans-serif;
-      line-height: 1.5;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      padding: 40px 16px;
-    }
-    main {
-      max-width: 560px;
-      margin: 0 auto;
-      width: 100%;
-      background: #1e1e1e;
-      border-radius: 6px;
-      overflow: hidden;
-    }
-    .ptabs {
-      display: flex;
-      align-items: center;
-      min-height: 36px;
-      background: #232323;
-      border-bottom: 1px solid #121212;
-    }
-    .ptab {
-      height: 36px;
-      padding: 0 14px;
-      display: flex;
-      align-items: center;
-      font-size: 13px;
-      font-weight: 600;
-      color: #e6e6e6;
-      background: #1e1e1e;
-      border-bottom: 2px solid #1473e6;
-    }
-    .body { padding: 32px; }
-    .tc {
-      font-family: 'Source Code Pro', ui-monospace, monospace;
-      color: color-mix(in srgb, #1473e6 65%, white);
-      font-size: 0.85rem;
-      display: block;
-      margin-bottom: 14px;
-    }
-    h1 {
-      font-weight: 700;
-      text-transform: uppercase;
-      font-size: clamp(2rem, 7vw, 3.2rem);
-      line-height: 1;
-      letter-spacing: -0.01em;
-      color: #fff;
-      margin-bottom: 16px;
-    }
-    p { color: #a3a3a3; margin-bottom: 28px; font-size: 1.0625rem; }
-    a {
-      display: inline-flex;
-      align-items: center;
-      min-height: 44px;
-      background-color: #1473e6;
-      color: #fff;
-      text-decoration: none;
-      font-weight: 700;
-      font-size: 15px;
-      padding: 0 22px;
-      border-radius: 22px;
-    }
-    a:hover { filter: brightness(1.15); }
-    a:focus-visible { outline: 2px solid #7bb8ff; outline-offset: 2px; }
-    @media (max-width: 600px) { .body { padding: 28px 20px; } }
-  </style>
 </head>
-<body>
-  <main>
-    <div class="ptabs"><span class="ptab">Erreur 404</span></div>
-    <div class="body">
-      <span class="tc">00:00:00:00</span>
-      <h1>Cette page n'existe pas</h1>
-      <p>Le lien est peut-être incomplet, ou la page a été déplacée.</p>
-      <a href="https://manaki11.github.io/Portfolio/">Retour au portfolio</a>
-    </div>
-  </main>
+<body class="not-found">
+  <div id="root"></div>
+  <script type="module" src="/src/not-found.tsx"></script>
 </body>
 </html>
