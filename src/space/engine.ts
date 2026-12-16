@@ -16,12 +16,15 @@ import { CHAPTERS, END, K, P, camZ, type Item, type Win } from './timeline'
 import { sampleElement, sampleImage, type Cloud } from './sample'
 
 const MAXI = 48
-const NPUSH = 12 // breath points left by the cursor
+const NPUSH = 24 // breath points left by the cursor (enough for a fast sweep to leave a whole wake)
 const NWAVE = 4 // click shock waves
 const PUSH_A = 38 // px, strongest push of the breath
 const PUSH_R = 120 // px, reach of the breath
-const PUSH_RELEASE = 0.59 // s, 1/omega of the critically damped return of the stars (same overall pace as before)
-const PUSH_RELEASE_TEXT = 0.36 // s, letters come back a little faster
+const PUSH_RELEASE = 0.75 // s, 1/omega of the critically damped return of the stars
+const PUSH_RELEASE_TEXT = 0.46 // s, letters come back a little faster
+const WAKE_HOLD = 0.3 // s, the stars keep drifting this long (plus up to 0.2 s each) before turning back
+const WAKE_HOLD_TEXT = 0.25 // s, same for letters, a little shorter so text settles readable
+const WAKE_GAIN = 0.12 // extra drift gained during the hold (momentum of the sweep)
 const PUSH_HOLD = 0.9 // s, how long a resting cursor keeps blowing
 const WAVE_SPEED = 520 // px/s
 const WAVE_AMP = 70 // px
@@ -60,7 +63,12 @@ uniform vec4 uPush[${NPUSH}];
 uniform vec4 uWave[${NWAVE}];
 uniform vec2 uRes;
 uniform float uTau;
+uniform float uHold;
 float relC(float t, float tau) { return (1.0 + t / tau) * exp(-t / tau); }
+// Wake: after the cursor has passed, keep drifting a little further during the hold, then come back on the spring
+float wake(float t, float tau, float hold) {
+  return (1.0 + ${WAKE_GAIN.toFixed(2)} * smoothstep(0.0, hold, t)) * relC(max(0.0, t - hold), tau);
+}
 float reachNoise(vec2 sp, vec2 c, vec2 v, float d, float t) {
   float a = d > 0.5 ? atan(v.y, v.x) : 0.0;
   float ph = c.x * 0.013 + c.y * 0.007;
@@ -74,10 +82,11 @@ vec2 blow(vec4 clip, float seed) {
   vec2 rnd = vec2(cos(seed * 40.0), sin(seed * 40.0));
   float inertia = 0.7 + 0.7 * fract(seed * 5.13);
   float reach = 0.8 + 0.45 * fract(seed * 3.17);
+  float hold = uHold + 0.2 * fract(seed * 2.71);
   for (int i = 0; i < ${NPUSH}; i++) {
     vec4 p = uPush[i];
     if (p.z < 0.0) continue;
-    float s = smoothstep(0.0, 0.35 * inertia, p.z) * (p.w < 0.0 ? 1.0 : relC(p.w, uTau * inertia));
+    float s = smoothstep(0.0, 0.35 * inertia, p.z) * (p.w < 0.0 ? 1.0 : wake(p.w, uTau * inertia, hold));
     if (s <= 0.001) continue;
     vec2 v = sp - p.xy;
     float d = length(v);
@@ -352,6 +361,7 @@ export class Space {
       uPush: { value: this.pushU },
       uWave: { value: this.waveU },
       uTau: { value: PUSH_RELEASE },
+      uHold: { value: WAKE_HOLD },
     }
   }
 
@@ -580,7 +590,21 @@ export class Space {
     if (held && Math.hypot(e.clientX - held.x, e.clientY - held.y) < 16) return
     if (held) held.released = now
     this.pushes.push({ x: e.clientX, y: e.clientY, born: now, released: 0 })
-    if (this.pushes.length > NPUSH) this.pushes.shift()
+    if (this.pushes.length > NPUSH) {
+      // Full: merge the two closest neighbouring points of the trail instead of dropping one (no jolt in the wake)
+      let best = 0
+      let bd = Infinity
+      for (let i = 0; i < this.pushes.length - 2; i++) {
+        const a = this.pushes[i]
+        const b = this.pushes[i + 1]
+        const d = Math.hypot(a.x - b.x, a.y - b.y)
+        if (d < bd) {
+          bd = d
+          best = i
+        }
+      }
+      this.pushes.splice(best, 1)
+    }
   }
 
   private onPointerDown = (e: PointerEvent) => {
@@ -598,7 +622,7 @@ export class Space {
   private updateBlow(now: number) {
     // A cursor at rest stops blowing after a moment, so text under it settles back and stays readable
     for (const p of this.pushes) if (!p.released && now - p.born > PUSH_HOLD) p.released = now
-    this.pushes = this.pushes.filter((p) => !p.released || now - p.released < PUSH_RELEASE * INERTIA_MAX * 10)
+    this.pushes = this.pushes.filter((p) => !p.released || now - p.released < WAKE_HOLD + 0.2 + PUSH_RELEASE * INERTIA_MAX * 10)
     this.waves = this.waves.filter((w) => now - w.born < 2.4)
     let active = false
     for (let i = 0; i < NPUSH; i++) {
@@ -609,7 +633,7 @@ export class Space {
       }
       this.pushU[i].set(p.x, p.y, now - p.born, p.released ? now - p.released : -1)
       // Still moving while the slowest particle has not settled back
-      if (!p.released || release(now - p.released, PUSH_RELEASE * INERTIA_MAX) > 0.01) active = true
+      if (!p.released || release(Math.max(0, now - p.released - WAKE_HOLD - 0.2), PUSH_RELEASE * INERTIA_MAX) > 0.01) active = true
     }
     for (let i = 0; i < NWAVE; i++) {
       const w = this.waves[i]
@@ -629,6 +653,7 @@ export class Space {
   /** Same displacement as the shader, for one point of the screen (letters return with their own pace) */
   private blowAt(sx: number, sy: number, seed: number, slow = false): [number, number] {
     const tau = slow ? PUSH_RELEASE : PUSH_RELEASE_TEXT
+    const hold = (slow ? WAKE_HOLD : WAKE_HOLD_TEXT) + 0.2 * fract(seed * 2.71)
     const waves = slow ? this.waveU : this.waveT
     const t = this.time
     let ax = 0
@@ -639,7 +664,7 @@ export class Space {
     const reach = 0.8 + 0.45 * fract(seed * 3.17)
     for (const p of this.pushU) {
       if (p.z < 0) continue
-      const s = smooth(0, 0.35 * inertia, p.z) * (p.w < 0 ? 1 : release(p.w, tau * inertia))
+      const s = smooth(0, 0.35 * inertia, p.z) * (p.w < 0 ? 1 : (1 + WAKE_GAIN * smooth(0, hold, p.w)) * release(Math.max(0, p.w - hold), tau * inertia))
       if (s <= 0.001) continue
       const vx = sx - p.x
       const vy = sy - p.y
