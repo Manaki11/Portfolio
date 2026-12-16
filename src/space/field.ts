@@ -4,6 +4,7 @@ import { DataTexture, FloatType, NearestFilter, RGBAFormat } from 'three'
 // A coarse grid of cells covers the screen; each cell is a small mass on a very soft spring, with a
 // velocity and friction. The cursor only ever accelerates the cells (never sets their position), so
 // every particle sampling the field moves continuously: no timer, no threshold, no reset.
+// That acceleration is scaled by the cursor's smoothed speed, so a resting cursor lets the text gather back.
 // Two layers run side by side: a quick one and a slower, floatier one. Each particle blends them by
 // its own inertia.
 
@@ -16,6 +17,10 @@ const WAVE_SPEED = 520 // px/s
 const WAVE_AMP = 70
 const WAVE_GAIN = 18 // click wave, as an acceleration
 const STEP = 1 / 60
+// The breath only blows while the cursor moves: its grip follows the cursor's smoothed speed
+const SPEED_REF = 150 // px/s, speed at which the breath reaches about two thirds of its grip
+const SPEED_RISE = 0.08 // s, smoothing while the cursor speeds up
+const SPEED_FALL = 0.25 // s, smoothing while it slows down, so a stop fades the breath out gently
 
 // Very soft spring back home (1/s²) and friction per 1/60 s frame (0.92 and 0.95)
 const LAYERS = [
@@ -47,6 +52,8 @@ export class Field {
   private waves: { x: number; y: number; born: number }[] = []
   // Clock of the irregular outline: it only runs while the cursor moves, so a resting cursor holds a still shape
   private shapeT = 0
+  /** smoothed cursor speed, px/s */
+  mouseSpeed = 0
   private last = { x: 0, y: 0, on: false }
 
   resize(W: number, H: number) {
@@ -70,7 +77,14 @@ export class Field {
 
   /** Advances the springs; returns true while anything is still moving or the cursor is over the page */
   step(dt: number, now: number) {
-    if (this.cursor.on && this.last.on) this.shapeT += Math.hypot(this.cursor.x - this.last.x, this.cursor.y - this.last.y) * 0.004
+    const moved = this.cursor.on && this.last.on ? Math.hypot(this.cursor.x - this.last.x, this.cursor.y - this.last.y) : 0
+    this.shapeT += moved * 0.004
+    const raw = dt > 0 ? moved / dt : 0
+    const tau = raw > this.mouseSpeed ? SPEED_RISE : SPEED_FALL
+    this.mouseSpeed += (raw - this.mouseSpeed) * (1 - Math.exp(-dt / tau))
+    if (!this.cursor.on && this.mouseSpeed < 0.5) this.mouseSpeed = 0
+    // 0 at rest, rising smoothly towards 1 with speed: a resting cursor lets the springs bring everything home
+    const drive = 1 - Math.exp(-this.mouseSpeed / SPEED_REF)
     this.last.x = this.cursor.x
     this.last.y = this.cursor.y
     this.last.on = this.cursor.on
@@ -148,7 +162,7 @@ export class Field {
           wx += (vx / d) * ring * wv.a
           wy += (vy / d) * ring * wv.a
         }
-        const g = GRIP * w
+        const g = GRIP * w * drive
         const gd = 1.8 * Math.sqrt(g) // extra damping while driven, so a resting cursor holds the cells still
         const o = (j * gw + i) * 4
         let moving = false
@@ -165,7 +179,7 @@ export class Field {
             px += qx * h
             py += qy * h
           }
-          if (Math.abs(px) + Math.abs(py) < 0.01 && Math.abs(qx) + Math.abs(qy) < 0.02 && !w) {
+          if (Math.abs(px) + Math.abs(py) < 0.01 && Math.abs(qx) + Math.abs(qy) < 0.02 && g < 1e-4) {
             px = py = qx = qy = 0 // settled home (below a hundredth of a pixel)
           } else moving = true
           pos[o + L * 2] = px
