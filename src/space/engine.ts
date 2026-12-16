@@ -14,28 +14,13 @@ import {
 } from 'three'
 import { CHAPTERS, END, K, P, camZ, type Item, type Win } from './timeline'
 import { sampleElement, sampleImage, type Cloud } from './sample'
+import { FIELD_GLSL, Field, blowFrom } from './field'
 
 const MAXI = 48
-const NPUSH = 24 // breath points left by the cursor (enough for a fast sweep to leave a whole wake)
-const NWAVE = 4 // click shock waves
-const PUSH_A = 38 // px, strongest push of the breath
-const PUSH_R = 120 // px, reach of the breath
-const PUSH_RELEASE = 0.75 // s, 1/omega of the critically damped return of the stars
-const PUSH_RELEASE_TEXT = 0.46 // s, letters come back a little faster
-const WAKE_HOLD = 0.3 // s, the stars keep drifting this long (plus up to 0.2 s each) before turning back
-const WAKE_HOLD_TEXT = 0.25 // s, same for letters, a little shorter so text settles readable
-const WAKE_GAIN = 0.12 // extra drift gained during the hold (momentum of the sweep)
-const PUSH_HOLD = 0.9 // s, how long a resting cursor keeps blowing
-const WAVE_SPEED = 520 // px/s
-const WAVE_AMP = 70 // px
-const NOISE_AMP = 0.24 // how much the moving sine field bends the reach of the breath
-const INERTIA_MAX = 1.4 // slowest particle inertia factor (matches the GLSL)
-
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
   return t * t * (3 - 2 * t)
 }
-const fract = (x: number) => x - Math.floor(x)
 
 export function progressAt(S: number, w: Win) {
   if (S <= w[0]) return 0
@@ -45,75 +30,8 @@ export function progressAt(S: number, w: Win) {
   return 2
 }
 
-/**
- * Return of a released breath: a critically damped spring starting at rest, (1 + t/tau) e^(-t/tau).
- * Its speed starts at zero, peaks gently and fades, so there is no jolt when the stars turn back.
- */
-const release = (t: number, tau: number) => (1 + t / tau) * Math.exp(-t / tau)
-
 /** HTML opacity: fades in late in the gathering, fades out slowly through the first part of the dispersal */
 const domOpacity = (p: number) => (p <= 1 ? smooth(0.62, 0.97, p) : 1 - smooth(0.04, 0.62, p - 1))
-
-// Breath of the cursor and click waves. The same formula runs in GLSL (stars) and in JS (letters).
-// uPush[i] = (x, y, seconds since born or -1 for an empty slot, seconds since released or -1 while held).
-// The reach of each breath point is bent by a moving sine field (irregular, living silhouette), and every
-// particle has its own reach, sensitivity (0.4x to 1.6x), inertia and slant, so no edge reads as a circle.
-const BLOW_GLSL = /* glsl */ `
-uniform vec4 uPush[${NPUSH}];
-uniform vec4 uWave[${NWAVE}];
-uniform vec2 uRes;
-uniform float uTau;
-uniform float uHold;
-float relC(float t, float tau) { return (1.0 + t / tau) * exp(-t / tau); }
-// Wake: after the cursor has passed, keep drifting a little further during the hold, then come back on the spring
-float wake(float t, float tau, float hold) {
-  return (1.0 + ${WAKE_GAIN.toFixed(2)} * smoothstep(0.0, hold, t)) * relC(max(0.0, t - hold), tau);
-}
-float reachNoise(vec2 sp, vec2 c, vec2 v, float d, float t) {
-  float a = d > 0.5 ? atan(v.y, v.x) : 0.0;
-  float ph = c.x * 0.013 + c.y * 0.007;
-  float n = 0.5 * sin(3.0 * a + t * 0.9 + ph) + 0.3 * sin(5.0 * a - t * 1.3 + ph * 1.7) + 0.2 * sin(2.0 * a + t * 0.55 - ph);
-  n += 0.45 * sin(sp.x * 0.021 + t * 0.8) * cos(sp.y * 0.017 - t * 0.6) + 0.25 * sin((sp.x + sp.y) * 0.013 + t * 1.1);
-  return 1.0 + ${NOISE_AMP.toFixed(2)} * n;
-}
-vec2 blow(vec4 clip, float seed) {
-  vec2 sp = vec2((clip.x / clip.w * 0.5 + 0.5) * uRes.x, (0.5 - clip.y / clip.w * 0.5) * uRes.y);
-  vec2 acc = vec2(0.0);
-  vec2 rnd = vec2(cos(seed * 40.0), sin(seed * 40.0));
-  float inertia = 0.7 + 0.7 * fract(seed * 5.13);
-  float reach = 0.8 + 0.45 * fract(seed * 3.17);
-  float hold = uHold + 0.2 * fract(seed * 2.71);
-  for (int i = 0; i < ${NPUSH}; i++) {
-    vec4 p = uPush[i];
-    if (p.z < 0.0) continue;
-    float s = smoothstep(0.0, 0.35 * inertia, p.z) * (p.w < 0.0 ? 1.0 : wake(p.w, uTau * inertia, hold));
-    if (s <= 0.001) continue;
-    vec2 v = sp - p.xy;
-    float d = length(v);
-    vec2 dir = d > 0.5 ? v / d : rnd;
-    float R = ${PUSH_R.toFixed(1)} * reach * reachNoise(sp, p.xy, v, d, uTime);
-    acc += dir * s * ${PUSH_A.toFixed(1)} * exp(-(d * d) / (R * R));
-  }
-  float l = length(acc);
-  if (l > ${(PUSH_A * 1.4).toFixed(1)}) acc *= ${(PUSH_A * 1.4).toFixed(1)} / l;
-  for (int i = 0; i < ${NWAVE}; i++) {
-    vec4 w = uWave[i];
-    if (w.w <= 0.001) continue;
-    vec2 v = sp - w.xy;
-    float d = length(v);
-    vec2 dir = d > 0.5 ? v / d : rnd;
-    float r = ${WAVE_SPEED.toFixed(1)} * w.z + 20.0;
-    float ring = exp(-pow((d - r) / 70.0, 2.0)) + 0.45 * step(d, r) * exp(-(r - d) / 180.0);
-    acc += dir * ring * w.w;
-  }
-  float m = 0.4 + 1.2 * fract(seed * 13.7);
-  float ang = (fract(seed * 7.31) - 0.5) * 0.9;
-  float ca = cos(ang);
-  float sa = sin(ang);
-  acc = vec2(acc.x * ca - acc.y * sa, acc.x * sa + acc.y * ca) * m;
-  return vec2(acc.x, -acc.y);
-}
-`
 
 const STAR_VS = /* glsl */ `
 uniform float uTravel, uRange, uNear, uCamZ, uP, uPR, uTime, uReveal;
@@ -121,7 +39,7 @@ uniform vec2 uSpread;
 attribute vec4 aStar;
 attribute float aSize;
 varying float vA;
-${BLOW_GLSL}
+${FIELD_GLSL}
 void main() {
   float dist = uNear + mod(aStar.z * uRange - uTravel, uRange);
   vec4 mv = modelViewMatrix * vec4(aStar.x * uSpread.x, aStar.y * uSpread.y, uCamZ - dist, 1.0);
@@ -155,7 +73,7 @@ attribute vec4 aSeed; // delay, size, brightness, random
 attribute float aItem;
 attribute float aKeep;
 varying float vA;
-${BLOW_GLSL}
+${FIELD_GLSL}
 float eio(float t) { return t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) * 0.5; }
 void main() {
   vec4 st = uState[int(aItem + 0.5)];
@@ -252,13 +170,6 @@ interface Runtime {
   last: string
 }
 
-interface Push {
-  x: number
-  y: number
-  born: number
-  released: number // 0 while held under the cursor
-}
-
 export class Space {
   private renderer: WebGLRenderer | null = null
   private scene = new Scene()
@@ -271,17 +182,12 @@ export class Space {
   private runtime: Runtime[] = []
   private state = Array.from({ length: MAXI }, () => new Vector4())
   private offs = Array.from({ length: MAXI }, () => new Vector3())
-  private pushU = Array.from({ length: NPUSH }, () => new Vector4())
-  private waveT = Array.from({ length: NWAVE }, () => new Vector4())
-  private waveU = Array.from({ length: NWAVE }, () => new Vector4())
-  private pushes: Push[] = []
-  private waves: { x: number; y: number; born: number }[] = []
+  private field = new Field()
   private res: [number, number] = [1, 1]
   private W = 1
   private H = 1
   private S = 0
   private t0 = performance.now()
-  private time = 0
   private last = performance.now()
   private raf = 0
   private started = -1
@@ -323,6 +229,12 @@ export class Space {
     this.H = window.innerHeight
     this.res[0] = this.W
     this.res[1] = this.H
+    this.field.resize(this.W, this.H)
+    for (const m of [this.starMat, this.formMat]) {
+      if (!m) continue
+      m.uniforms.uField.value = this.field.tex
+      m.uniforms.uGrid.value = [this.field.gw, this.field.gh]
+    }
     this.camera.aspect = this.W / this.H
     this.camera.fov = (2 * Math.atan(this.H / 2 / P) * 180) / Math.PI
     this.camera.updateProjectionMatrix()
@@ -358,10 +270,8 @@ export class Space {
       uPR: { value: pr },
       uTime: { value: 0 },
       uRes: { value: this.res },
-      uPush: { value: this.pushU },
-      uWave: { value: this.waveU },
-      uTau: { value: PUSH_RELEASE },
-      uHold: { value: WAKE_HOLD },
+      uField: { value: this.field.tex },
+      uGrid: { value: [this.field.gw, this.field.gh] },
     }
   }
 
@@ -585,123 +495,19 @@ export class Space {
 
   private onPointerMove = (e: PointerEvent) => {
     if (this.opts.reduced || e.pointerType === 'touch') return
-    const now = performance.now() / 1000
-    const held = this.pushes.find((p) => p.released === 0)
-    if (held && Math.hypot(e.clientX - held.x, e.clientY - held.y) < 16) return
-    if (held) held.released = now
-    this.pushes.push({ x: e.clientX, y: e.clientY, born: now, released: 0 })
-    if (this.pushes.length > NPUSH) {
-      // Full: merge the two closest neighbouring points of the trail instead of dropping one (no jolt in the wake)
-      let best = 0
-      let bd = Infinity
-      for (let i = 0; i < this.pushes.length - 2; i++) {
-        const a = this.pushes[i]
-        const b = this.pushes[i + 1]
-        const d = Math.hypot(a.x - b.x, a.y - b.y)
-        if (d < bd) {
-          bd = d
-          best = i
-        }
-      }
-      this.pushes.splice(best, 1)
-    }
+    const c = this.field.cursor
+    c.x = e.clientX
+    c.y = e.clientY
+    c.on = true
   }
 
   private onPointerDown = (e: PointerEvent) => {
     if (this.opts.reduced) return
-    this.waves.push({ x: e.clientX, y: e.clientY, born: performance.now() / 1000 })
-    if (this.waves.length > NWAVE) this.waves.shift()
+    this.field.wave(e.clientX, e.clientY, performance.now() / 1000)
   }
 
   private releaseAll = () => {
-    const now = performance.now() / 1000
-    for (const p of this.pushes) if (!p.released) p.released = now
-  }
-
-  /** Updates the breath uniforms; returns true while something is still moving */
-  private updateBlow(now: number) {
-    // A cursor at rest stops blowing after a moment, so text under it settles back and stays readable
-    for (const p of this.pushes) if (!p.released && now - p.born > PUSH_HOLD) p.released = now
-    this.pushes = this.pushes.filter((p) => !p.released || now - p.released < WAKE_HOLD + 0.2 + PUSH_RELEASE * INERTIA_MAX * 10)
-    this.waves = this.waves.filter((w) => now - w.born < 2.4)
-    let active = false
-    for (let i = 0; i < NPUSH; i++) {
-      const p = this.pushes[i]
-      if (!p) {
-        this.pushU[i].set(0, 0, -1, -1)
-        continue
-      }
-      this.pushU[i].set(p.x, p.y, now - p.born, p.released ? now - p.released : -1)
-      // Still moving while the slowest particle has not settled back
-      if (!p.released || release(Math.max(0, now - p.released - WAKE_HOLD - 0.2), PUSH_RELEASE * INERTIA_MAX) > 0.01) active = true
-    }
-    for (let i = 0; i < NWAVE; i++) {
-      const w = this.waves[i]
-      if (!w) {
-        this.waveU[i].set(0, 0, 0, 0)
-        this.waveT[i].set(0, 0, 0, 0)
-        continue
-      }
-      const age = now - w.born
-      this.waveU[i].set(w.x, w.y, age, WAVE_AMP * Math.exp(-age * 1.9))
-      this.waveT[i].set(w.x, w.y, age, WAVE_AMP * Math.exp(-age * 2.6))
-      active = true
-    }
-    return active
-  }
-
-  /** Same displacement as the shader, for one point of the screen (letters return with their own pace) */
-  private blowAt(sx: number, sy: number, seed: number, slow = false): [number, number] {
-    const tau = slow ? PUSH_RELEASE : PUSH_RELEASE_TEXT
-    const hold = (slow ? WAKE_HOLD : WAKE_HOLD_TEXT) + 0.2 * fract(seed * 2.71)
-    const waves = slow ? this.waveU : this.waveT
-    const t = this.time
-    let ax = 0
-    let ay = 0
-    const rx = Math.cos(seed * 40)
-    const ry = Math.sin(seed * 40)
-    const inertia = 0.7 + 0.7 * fract(seed * 5.13)
-    const reach = 0.8 + 0.45 * fract(seed * 3.17)
-    for (const p of this.pushU) {
-      if (p.z < 0) continue
-      const s = smooth(0, 0.35 * inertia, p.z) * (p.w < 0 ? 1 : (1 + WAKE_GAIN * smooth(0, hold, p.w)) * release(Math.max(0, p.w - hold), tau * inertia))
-      if (s <= 0.001) continue
-      const vx = sx - p.x
-      const vy = sy - p.y
-      const d = Math.hypot(vx, vy)
-      const a = d > 0.5 ? Math.atan2(vy, vx) : 0
-      const ph = p.x * 0.013 + p.y * 0.007
-      const n =
-        0.5 * Math.sin(3 * a + t * 0.9 + ph) +
-        0.3 * Math.sin(5 * a - t * 1.3 + ph * 1.7) +
-        0.2 * Math.sin(2 * a + t * 0.55 - ph) +
-        0.45 * Math.sin(sx * 0.021 + t * 0.8) * Math.cos(sy * 0.017 - t * 0.6) +
-        0.25 * Math.sin((sx + sy) * 0.013 + t * 1.1)
-      const R = PUSH_R * reach * (1 + NOISE_AMP * n)
-      const k = s * PUSH_A * Math.exp(-(d * d) / (R * R))
-      ax += (d > 0.5 ? vx / d : rx) * k
-      ay += (d > 0.5 ? vy / d : ry) * k
-    }
-    const l = Math.hypot(ax, ay)
-    if (l > PUSH_A * 1.4) {
-      ax *= (PUSH_A * 1.4) / l
-      ay *= (PUSH_A * 1.4) / l
-    }
-    for (const w of waves) {
-      if (w.w <= 0.001) continue
-      const vx = sx - w.x
-      const vy = sy - w.y
-      const d = Math.hypot(vx, vy)
-      const r = WAVE_SPEED * w.z + 20
-      const ring = Math.exp(-(((d - r) / 70) ** 2)) + (d < r ? 0.45 * Math.exp(-(r - d) / 180) : 0)
-      ax += (d > 0.5 ? vx / d : rx) * ring * w.w
-      ay += (d > 0.5 ? vy / d : ry) * ring * w.w
-    }
-    const m = 0.4 + 1.2 * fract(seed * 13.7)
-    const ang = (fract(seed * 7.31) - 0.5) * 0.9
-    const ca = Math.cos(ang)
-    const sa = Math.sin(ang)
-    return [(ax * ca - ay * sa) * m, (ax * sa + ay * ca) * m]
+    this.field.cursor.on = false
   }
 
   // --- Navigation ----------------------------------------------------------------------------------
@@ -728,7 +534,6 @@ export class Space {
     this.last = nowMs
     const now = nowMs / 1000
     const time = (nowMs - this.t0) / 1000
-    this.time = time
     const target = this.targetS()
     this.S = this.opts.reduced ? target : this.S + (target - this.S) * (1 - Math.exp(-dt * 4.2))
     if (Math.abs(target - this.S) < 0.0005) this.S = target
@@ -736,7 +541,7 @@ export class Space {
     const since = this.started < 0 ? -1 : (nowMs - this.started) / 1000
     const reveal = since < 0 ? 0 : this.opts.reduced ? 1 : smooth(0, 1.6, since)
     const intro = since < 0 ? 0 : this.opts.reduced ? 1 : Math.min(1, Math.max(0, (since - 0.5) / 2.2))
-    const blowing = this.updateBlow(now)
+    const blowing = this.field.step(dt, now)
     const cz = camZ(S)
 
     for (const r of this.runtime) {
@@ -822,7 +627,7 @@ export class Space {
       }
       if (blowing && r.item.stars) {
         // This text turns into stars under the cursor: the letter fades while its stars scatter (same timing)
-        const [bx, by] = this.blowAt(cx + l.x * scale, cy + l.y * scale, l.seed, true)
+        const [bx, by] = blowFrom(this.field.sample(cx + l.x * scale, cy + l.y * scale), l.seed)
         const op = (1 - smooth(2, 16, Math.hypot(bx, by))).toFixed(2)
         if (op !== l.op) {
           l.op = op
@@ -835,7 +640,7 @@ export class Space {
       if (blowing && !r.item.stars) {
         // data-blow on the node softens the breath (long texts stay easy to read under the cursor)
         const soft = Number(r.node?.dataset.blow ?? 1)
-        const [bx, by] = this.blowAt(cx + l.x * scale, cy + l.y * scale, l.seed)
+        const [bx, by] = blowFrom(this.field.sample(cx + l.x * scale, cy + l.y * scale), l.seed, 0.35) // letters mostly ride the quick layer
         ox += (bx * soft) / scale
         oy += (by * soft) / scale
       }
