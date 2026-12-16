@@ -4,3 +4,6 @@ dist
 .env.local
 .DS_Store
 .claude/
+
+# Local design references, not part of the site
+Reference/

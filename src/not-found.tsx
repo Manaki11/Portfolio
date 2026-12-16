@@ -6,13 +6,10 @@ import { SITE_URL } from '@/data/site'
 function NotFound() {
   return (
     <main>
-      <div className="ptabs"><span className="ptab">Erreur 404</span></div>
-      <div className="body">
-        <span className="tc">00:00:00:00</span>
-        <h1>Cette page n'existe pas</h1>
-        <p>Le lien est peut-être incomplet, ou la page a été déplacée.</p>
-        <a href={SITE_URL}>Retour au portfolio</a>
-      </div>
+      <span className="code">404</span>
+      <h1>Cette page n'existe pas</h1>
+      <p>Le lien est peut-être incomplet, ou la page a été déplacée.</p>
+      <a href={SITE_URL}>Retour au portfolio</a>
     </main>
   )
 }

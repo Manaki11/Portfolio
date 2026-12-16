@@ -1,0 +1,719 @@
+/* Traversée spatiale : noir pur, blanc pur et ses opacités, rien d'autre. */
+
+html.dark {
+  --bg: #000000;
+  --fg: #ffffff;
+  --fg-muted: rgb(255 255 255 / 0.62);
+  --surface: #000000;
+  --raised: #000000;
+  --border: rgb(255 255 255 / 0.45);
+  --border-soft: rgb(255 255 255 / 0.16);
+  --select: #ffffff;
+  --edge: rgb(255 255 255 / 0.12);
+  --inverse: #ffffff;
+  --inverse-fg: #000000;
+  --grad-primary: linear-gradient(#ffffff, #ffffff);
+  --shadow-btn-primary: none;
+  --shadow-btn-secondary: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+  --danger: #ffffff;
+}
+
+@layer base {
+  html {
+    background: #000;
+    color: #fff;
+    color-scheme: dark;
+  }
+  html.is-loading,
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+  body {
+    margin: 0;
+    background: #000;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: #fff;
+    color: #000;
+  }
+  :focus-visible {
+    outline: 1px solid #fff;
+    outline-offset: 4px;
+  }
+}
+
+@layer components {
+  .space-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+  }
+
+  .world {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    perspective: 1000px;
+    perspective-origin: 50% 50%;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .node {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform, opacity;
+    backface-visibility: hidden;
+    color: #fff;
+    isolation: isolate;
+  }
+
+  .scroll-length {
+    width: 1px;
+  }
+
+  /* Letters split by <Split>: each one can drift on its own */
+  .w {
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .c {
+    display: inline-block;
+    white-space: pre;
+    will-change: transform;
+  }
+
+  /* Panels: no drawn border, the outline is made of stars (WebGL); a dark veil keeps the text readable
+     and melts into the sky towards the edges */
+  .hud::before,
+  .long::before,
+  .social::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    z-index: -1;
+    background: rgb(0 0 0 / 0.66);
+    -webkit-mask:
+      linear-gradient(90deg, transparent, #000 34px, #000 calc(100% - 34px), transparent),
+      linear-gradient(180deg, transparent, #000 34px, #000 calc(100% - 34px), transparent);
+    -webkit-mask-composite: source-in;
+    mask:
+      linear-gradient(90deg, transparent, #000 34px, #000 calc(100% - 34px), transparent),
+      linear-gradient(180deg, transparent, #000 34px, #000 calc(100% - 34px), transparent);
+    mask-composite: intersect;
+    pointer-events: none;
+  }
+
+  /* Hero title: drawn by the stars, the HTML stays for screen readers */
+  .title {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    white-space: nowrap;
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+  }
+  .title-main {
+    font-size: clamp(60px, 12vw, 168px);
+    letter-spacing: 0.02em;
+  }
+  .title-sub {
+    margin-top: 0.6em;
+    font-size: clamp(15px, 2.4vw, 30px);
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    padding-left: 0.2em;
+  }
+
+  /* Editing software, bottom centre of the welcome screen */
+  .tools {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    gap: 22px;
+  }
+  .tools img {
+    display: block;
+    width: 64px;
+    height: auto;
+  }
+
+  /* Chapter 1: presentation panel */
+  /* The veil starts below the title, which is drawn in stars behind the HTML layer */
+  .hud::before {
+    top: 54px;
+  }
+  .hud {
+    width: min(470px, 40vw);
+    padding: 30px 32px 28px;
+  }
+  .hud-label,
+  .chapter-label {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  /* Section titles are drawn only in stars: the HTML text stays for screen readers and search engines */
+  [data-stars] {
+    color: transparent;
+  }
+  .hud-label {
+    font-size: 19px;
+    letter-spacing: 0.24em;
+    margin-bottom: 18px;
+  }
+  .hud p {
+    margin: 0 0 14px;
+    font-size: 16.5px;
+    line-height: 1.6;
+    color: rgb(255 255 255 / 0.88);
+  }
+  .hud p:last-child {
+    margin-bottom: 0;
+    color: #fff;
+  }
+
+  .chapter-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    white-space: nowrap;
+    font-size: clamp(22px, 3.2vw, 42px);
+    letter-spacing: 0.14em;
+  }
+
+  /* Media buttons */
+  .card-media,
+  .short-media {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: #000;
+  }
+  /* Thumbnails: seen through a dot screen that thins out at the edges, sharp on hover or focus */
+  .thumb {
+    position: absolute;
+    inset: 0;
+    display: block;
+    transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .thumb img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: grayscale(1) contrast(1.12) brightness(1.08);
+  }
+  .thumb-dots {
+    -webkit-mask: var(--dots) center / 100% 100%;
+    mask: var(--dots) center / 100% 100%;
+    transition: opacity 0.45s;
+  }
+  .thumb-sharp {
+    opacity: 0;
+    transition: opacity 0.45s;
+  }
+  .card-media,
+  .short-media {
+    background: transparent;
+  }
+  .play {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgb(255 255 255 / 0.75);
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.45);
+    transition:
+      background 0.25s,
+      transform 0.25s;
+  }
+  .play svg {
+    width: 22px;
+    height: 22px;
+    fill: #fff;
+    margin-left: 3px;
+    transition: fill 0.25s;
+  }
+  .card-media:hover .thumb-sharp,
+  .card-media:focus-visible .thumb-sharp,
+  .short:hover .thumb-sharp,
+  .short:focus-visible .thumb-sharp {
+    opacity: 1;
+  }
+  .card-media:hover .thumb-dots,
+  .card-media:focus-visible .thumb-dots,
+  .short:hover .thumb-dots,
+  .short:focus-visible .thumb-dots {
+    opacity: 0;
+  }
+  .card-media:hover .thumb,
+  .card-media:focus-visible .thumb,
+  .short:hover .thumb,
+  .short:focus-visible .thumb {
+    transform: scale(1.03);
+  }
+  .card-media:hover .play,
+  .card-media:focus-visible .play,
+  .short:hover .play,
+  .short:focus-visible .play {
+    background: #fff;
+    transform: scale(1.06);
+  }
+  .card-media:hover .play svg,
+  .card-media:focus-visible .play svg,
+  .short:hover .play svg,
+  .short:focus-visible .play svg {
+    fill: #000;
+  }
+
+  /* Chapter 2: long videos scattered in depth */
+  .long {
+    width: min(400px, 30vw);
+    padding: 12px;
+  }
+  .long .card-media {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .card-meta {
+    padding: 16px 6px 6px;
+  }
+  .card-kicker {
+    margin: 0 0 6px;
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: rgb(255 255 255 / 0.6);
+  }
+  .card-title {
+    margin: 0;
+    font-size: clamp(15px, 1.3vw, 18px);
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  /* Chapter 3: Shorts scattered in depth */
+  .short {
+    width: 200px;
+    padding: 8px 8px 12px;
+    border: 0;
+    background: none;
+    color: #fff;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .short-media {
+    width: 100%;
+    aspect-ratio: 9 / 16;
+  }
+  .short .play {
+    width: 44px;
+    height: 44px;
+  }
+  .short-title {
+    display: -webkit-box;
+    margin-top: 10px;
+    font-size: 13.5px;
+    line-height: 1.35;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* Chapter 4: collaborations */
+  .channel {
+    width: 190px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    text-decoration: none;
+  }
+  .avatar {
+    width: 84px;
+    height: 84px;
+    margin-bottom: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0);
+    transition: box-shadow 0.25s;
+  }
+  .avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: grayscale(1) contrast(1.05);
+  }
+  .channel:hover .avatar,
+  .channel:focus-visible .avatar {
+    box-shadow: 0 0 0 2px #fff;
+  }
+  .channel-name {
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .channel-subs {
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgb(255 255 255 / 0.62);
+  }
+
+  /* Chapter 5: networks and legal notices */
+  .contact {
+    width: min(560px, 90vw);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 36px;
+  }
+  .socials {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px;
+  }
+  .socials {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .social {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 92px;
+    padding: 16px 14px;
+  }
+  .social-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: #fff;
+    text-decoration: none;
+    transition: opacity 0.25s;
+  }
+  a.social-link:hover .social-handle,
+  a.social-link:focus-visible .social-handle {
+    opacity: 1;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .social-label {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .social-handle {
+    font-size: 14px;
+    opacity: 0.72;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  .social-copy {
+    flex: none;
+    color: #fff;
+  }
+  .contact-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: rgb(255 255 255 / 0.55);
+  }
+
+  /* Chapter index */
+  .chapters {
+    position: fixed;
+    right: 22px;
+    top: 50%;
+    z-index: 5;
+    transform: translateY(-50%);
+    transition: opacity 0.8s;
+  }
+  html.is-loading .chapters {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .chapters ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .chapters button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #fff;
+    cursor: pointer;
+  }
+  .chapters-tick {
+    display: block;
+    width: 16px;
+    height: 1px;
+    background: rgb(255 255 255 / 0.4);
+    transition:
+      width 0.4s,
+      background 0.4s;
+  }
+  .chapters [aria-current] .chapters-tick {
+    width: 34px;
+    background: #fff;
+  }
+  .chapters-label {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    opacity: 0;
+    transform: translateX(6px);
+    transition:
+      opacity 0.3s,
+      transform 0.3s;
+  }
+  .chapters button:hover .chapters-label,
+  .chapters button:focus-visible .chapters-label {
+    opacity: 0.8;
+    transform: none;
+  }
+
+  /* Loader */
+  .loader {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 28px;
+    background: #000;
+    transition: opacity 0.7s;
+  }
+  .loader.is-leaving {
+    opacity: 0;
+  }
+  .loader-star {
+    width: 58px;
+    height: 58px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 1.4;
+    stroke-linejoin: miter;
+    animation: loader-spin 3.2s linear infinite;
+  }
+  .loader-count {
+    min-width: 6ch;
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: 12px;
+    letter-spacing: 0.3em;
+    font-variant-numeric: tabular-nums;
+    color: rgb(255 255 255 / 0.7);
+  }
+  @keyframes loader-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* Modal */
+  .modal {
+    position: fixed;
+    isolation: isolate;
+    width: min(1080px, 92vw);
+    max-width: none;
+    max-height: 94vh;
+    margin: auto;
+    padding: 18px;
+    border: 0;
+    background: #000;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+    color: #fff;
+    overflow: visible;
+  }
+  .modal::backdrop {
+    background: rgb(0 0 0 / 0.84);
+  }
+  .modal-player {
+    aspect-ratio: 16 / 9;
+    background: #000;
+  }
+  .modal.is-vertical {
+    width: min(400px, 92vw, calc((94vh - 120px) * 9 / 16 + 36px));
+  }
+  .modal.is-vertical .modal-player {
+    aspect-ratio: 9 / 16;
+  }
+  .modal-player iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .modal-title {
+    margin: 14px 4px 0;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 14px;
+  }
+  .modal.is-legal {
+    width: min(680px, 92vw);
+    padding: 30px 32px 22px;
+  }
+  .legal {
+    max-height: calc(94vh - 130px);
+    overflow-y: auto;
+  }
+  .legal h2 {
+    margin: 0 0 18px;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .legal p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: rgb(255 255 255 / 0.8);
+  }
+  .legal strong {
+    color: #fff;
+    font-weight: 500;
+  }
+
+  @media (max-width: 719px) {
+    .hud {
+      width: 88vw;
+      padding: 22px 20px 20px;
+    }
+    .hud p {
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .long {
+      width: 72vw;
+      padding: 8px;
+    }
+    .card-meta {
+      padding: 10px 4px 2px;
+    }
+    .card-title {
+      font-size: 14px;
+    }
+    .card-kicker {
+      font-size: 10.5px;
+    }
+    .short {
+      width: 136px;
+      padding: 6px 6px 10px;
+    }
+    .short-title {
+      font-size: 12px;
+    }
+    .channel {
+      width: 150px;
+    }
+    .avatar {
+      width: 70px;
+      height: 70px;
+    }
+    .tools {
+      gap: 16px;
+    }
+    .tools img {
+      width: 52px;
+    }
+    .chapters {
+      top: auto;
+      right: 50%;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      transform: translateX(50%);
+    }
+    .chapters ol {
+      flex-direction: row;
+      gap: 4px;
+    }
+    .chapters button {
+      width: 30px;
+      height: 28px;
+      justify-content: center;
+    }
+    .chapters-tick {
+      width: 14px;
+    }
+    .chapters [aria-current] .chapters-tick {
+      width: 26px;
+    }
+    .chapters-label {
+      display: none;
+    }
+    .socials {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .social {
+      min-height: 70px;
+      padding: 10px 12px;
+    }
+    .contact {
+      gap: 22px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .loader-star {
+      animation: none;
+    }
+  }
+}

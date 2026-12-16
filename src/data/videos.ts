@@ -1,6 +1,6 @@
 // Vidéos affichées sur le portfolio. Pour ajouter un montage, copier une entrée et changer ses valeurs.
 // thumb : nom de la miniature YouTube (maxresdefault, sddefault ou hqdefault) et ses dimensions.
-// color : couleur de la barre sous la miniature, la même que l'anneau de la chaîne.
+// color : ancienne couleur de chaîne, non affichée dans le thème noir et blanc.
 
 export interface Video {
   id: string
@@ -16,22 +16,24 @@ export interface Video {
   tag?: string
   duration?: string
   description?: string
-  /** Occupe les deux pistes de la timeline */
   wide?: boolean
 }
 
-export const hero = {
-  id: 'znFczer9aXw',
-  title: "L'IA est en train de sauver ce pays, et c'est horrible",
-  playerTitle: "L'IA est en train de sauver ce pays, et c'est horrible, chaîne Twaylo",
-  alt: "Miniature : L'IA est en train de sauver ce pays, et c'est horrible, chaîne Twaylo",
-  channel: 'Twaylo',
-  duration: '23:03',
-  timecodeEnd: '00:23:03:00',
-  description: "Vidéo de 23 minutes : découpe, rythme et sound design pour garder l'attention du début à la fin.",
-}
 
 export const longs: Video[] = [
+  {
+    id: "znFczer9aXw",
+    title: "L'IA est en train de sauver ce pays, et c'est horrible",
+    playerTitle: "L'IA est en train de sauver ce pays, et c'est horrible, chaîne Twaylo",
+    thumb: "maxresdefault",
+    alt: "Miniature : L'IA est en train de sauver ce pays, et c'est horrible",
+    thumbWidth: 1280,
+    thumbHeight: 720,
+    channel: "Twaylo",
+    color: "#e0508c",
+    tag: "Analyse",
+    duration: "23:03",
+  },
   {
     id: "F8IUqsc4TfI",
     title: "La France est en récession (et c'est que le début)",
@@ -57,18 +59,6 @@ export const longs: Video[] = [
     tag: "Concept",
   },
   {
-    id: "YkDXFWscTbc",
-    title: "Qui a le plat piégé avec @ademgdy et Kayla",
-    playerTitle: "Qui a le plat piégé avec @ademgdy et Kayla, chaîne Asmar",
-    thumb: "maxresdefault",
-    alt: "Miniature : Qui a le plat piégé avec Ademgdy et Kayla",
-    thumbWidth: 1280,
-    thumbHeight: 720,
-    channel: "Asmar",
-    color: "#2fb5a7",
-    tag: "Concept",
-  },
-  {
     id: "k05IQVokUj8",
     title: "Vlog 24h dans la vie de @ademgdy et Kayla",
     playerTitle: "Vlog 24h dans la vie de @ademgdy et Kayla, chaîne Asmar",
@@ -79,18 +69,6 @@ export const longs: Video[] = [
     channel: "Asmar",
     color: "#2fb5a7",
     tag: "Vlog",
-  },
-  {
-    id: "lBnT2TIRVzw",
-    title: "Devine le prix sinon tu payes avec ma sœur",
-    playerTitle: "Devine le prix sinon tu payes avec ma sœur, chaîne Ademgdy",
-    thumb: "maxresdefault",
-    alt: "Miniature : Devine le prix sinon tu payes avec ma sœur",
-    thumbWidth: 1280,
-    thumbHeight: 720,
-    channel: "Ademgdy",
-    color: "#7e6cf2",
-    tag: "Concept",
   },
   {
     id: "VV_IQINIvfc",
