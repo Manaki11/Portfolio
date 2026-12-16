@@ -289,7 +289,7 @@ html.dark {
 
   /* Chapter 2: long videos scattered in depth */
   .long {
-    width: min(400px, 30vw);
+    width: min(470px, 35vw);
     padding: 12px;
   }
   .long .card-media {
@@ -318,7 +318,7 @@ html.dark {
 
   /* Chapter 3: Shorts scattered in depth */
   .short {
-    width: 200px;
+    width: 236px;
     padding: 8px 8px 12px;
     border: 0;
     background: none;
@@ -642,7 +642,7 @@ html.dark {
       line-height: 1.55;
     }
     .long {
-      width: 72vw;
+      width: 80vw;
       padding: 8px;
     }
     .card-meta {
@@ -655,7 +655,7 @@ html.dark {
       font-size: 10.5px;
     }
     .short {
-      width: 136px;
+      width: 160px;
       padding: 6px 6px 10px;
     }
     .short-title {

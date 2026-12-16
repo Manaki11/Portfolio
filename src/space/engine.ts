@@ -25,6 +25,8 @@ const PUSH_RELEASE_TEXT = 0.36 // s, letters come back a little faster
 const PUSH_HOLD = 0.9 // s, how long a resting cursor keeps blowing
 const WAVE_SPEED = 520 // px/s
 const WAVE_AMP = 70 // px
+const NOISE_AMP = 0.24 // how much the moving sine field bends the reach of the breath
+const INERTIA_MAX = 1.4 // slowest particle inertia factor (matches the GLSL)
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -50,21 +52,38 @@ const release = (t: number, tau: number) => (1 + t / tau) * Math.exp(-t / tau)
 const domOpacity = (p: number) => (p <= 1 ? smooth(0.62, 0.97, p) : 1 - smooth(0.04, 0.62, p - 1))
 
 // Breath of the cursor and click waves. The same formula runs in GLSL (stars) and in JS (letters).
+// uPush[i] = (x, y, seconds since born or -1 for an empty slot, seconds since released or -1 while held).
+// The reach of each breath point is bent by a moving sine field (irregular, living silhouette), and every
+// particle has its own reach, sensitivity (0.4x to 1.6x), inertia and slant, so no edge reads as a circle.
 const BLOW_GLSL = /* glsl */ `
 uniform vec4 uPush[${NPUSH}];
 uniform vec4 uWave[${NWAVE}];
 uniform vec2 uRes;
+uniform float uTau;
+float relC(float t, float tau) { return (1.0 + t / tau) * exp(-t / tau); }
+float reachNoise(vec2 sp, vec2 c, vec2 v, float d, float t) {
+  float a = d > 0.5 ? atan(v.y, v.x) : 0.0;
+  float ph = c.x * 0.013 + c.y * 0.007;
+  float n = 0.5 * sin(3.0 * a + t * 0.9 + ph) + 0.3 * sin(5.0 * a - t * 1.3 + ph * 1.7) + 0.2 * sin(2.0 * a + t * 0.55 - ph);
+  n += 0.45 * sin(sp.x * 0.021 + t * 0.8) * cos(sp.y * 0.017 - t * 0.6) + 0.25 * sin((sp.x + sp.y) * 0.013 + t * 1.1);
+  return 1.0 + ${NOISE_AMP.toFixed(2)} * n;
+}
 vec2 blow(vec4 clip, float seed) {
   vec2 sp = vec2((clip.x / clip.w * 0.5 + 0.5) * uRes.x, (0.5 - clip.y / clip.w * 0.5) * uRes.y);
   vec2 acc = vec2(0.0);
   vec2 rnd = vec2(cos(seed * 40.0), sin(seed * 40.0));
+  float inertia = 0.7 + 0.7 * fract(seed * 5.13);
+  float reach = 0.8 + 0.45 * fract(seed * 3.17);
   for (int i = 0; i < ${NPUSH}; i++) {
     vec4 p = uPush[i];
-    if (p.z <= 0.001) continue;
+    if (p.z < 0.0) continue;
+    float s = smoothstep(0.0, 0.35 * inertia, p.z) * (p.w < 0.0 ? 1.0 : relC(p.w, uTau * inertia));
+    if (s <= 0.001) continue;
     vec2 v = sp - p.xy;
     float d = length(v);
     vec2 dir = d > 0.5 ? v / d : rnd;
-    acc += dir * p.z * ${PUSH_A.toFixed(1)} * exp(-(d * d) / ${(PUSH_R * PUSH_R).toFixed(1)});
+    float R = ${PUSH_R.toFixed(1)} * reach * reachNoise(sp, p.xy, v, d, uTime);
+    acc += dir * s * ${PUSH_A.toFixed(1)} * exp(-(d * d) / (R * R));
   }
   float l = length(acc);
   if (l > ${(PUSH_A * 1.4).toFixed(1)}) acc *= ${(PUSH_A * 1.4).toFixed(1)} / l;
@@ -78,8 +97,11 @@ vec2 blow(vec4 clip, float seed) {
     float ring = exp(-pow((d - r) / 70.0, 2.0)) + 0.45 * step(d, r) * exp(-(r - d) / 180.0);
     acc += dir * ring * w.w;
   }
-  vec2 perp = vec2(-acc.y, acc.x);
-  acc = acc * (0.55 + 0.9 * fract(seed * 13.7)) + perp * (fract(seed * 7.31) - 0.5) * 0.9;
+  float m = 0.4 + 1.2 * fract(seed * 13.7);
+  float ang = (fract(seed * 7.31) - 0.5) * 0.9;
+  float ca = cos(ang);
+  float sa = sin(ang);
+  acc = vec2(acc.x * ca - acc.y * sa, acc.x * sa + acc.y * ca) * m;
   return vec2(acc.x, -acc.y);
 }
 `
@@ -241,7 +263,6 @@ export class Space {
   private state = Array.from({ length: MAXI }, () => new Vector4())
   private offs = Array.from({ length: MAXI }, () => new Vector3())
   private pushU = Array.from({ length: NPUSH }, () => new Vector4())
-  private pushT = Array.from({ length: NPUSH }, () => new Vector4()) // same pushes, faster return, for letters
   private waveT = Array.from({ length: NWAVE }, () => new Vector4())
   private waveU = Array.from({ length: NWAVE }, () => new Vector4())
   private pushes: Push[] = []
@@ -251,6 +272,7 @@ export class Space {
   private H = 1
   private S = 0
   private t0 = performance.now()
+  private time = 0
   private last = performance.now()
   private raf = 0
   private started = -1
@@ -329,6 +351,7 @@ export class Space {
       uRes: { value: this.res },
       uPush: { value: this.pushU },
       uWave: { value: this.waveU },
+      uTau: { value: PUSH_RELEASE },
     }
   }
 
@@ -402,8 +425,8 @@ export class Space {
       if (id === 'tools') return 4200 / f // small and detailed: same density on mobile
       if (id === 'about') return 7000
       if (id === 'contact') return 6000
-      if (id.startsWith('long-')) return 2200
-      if (id.startsWith('short-')) return 1100
+      if (id.startsWith('long-')) return 3000 // ~1.38x the area of the old cards: same density
+      if (id.startsWith('short-')) return 1500
       if (id.startsWith('channel-')) return 800
       if (id.startsWith('label-')) return 6000 / f // drawn only in stars: same density on mobile
       return 26000
@@ -575,21 +598,18 @@ export class Space {
   private updateBlow(now: number) {
     // A cursor at rest stops blowing after a moment, so text under it settles back and stays readable
     for (const p of this.pushes) if (!p.released && now - p.born > PUSH_HOLD) p.released = now
-    this.pushes = this.pushes.filter((p) => !p.released || now - p.released < PUSH_RELEASE * 10)
+    this.pushes = this.pushes.filter((p) => !p.released || now - p.released < PUSH_RELEASE * INERTIA_MAX * 10)
     this.waves = this.waves.filter((w) => now - w.born < 2.4)
     let active = false
     for (let i = 0; i < NPUSH; i++) {
       const p = this.pushes[i]
       if (!p) {
-        this.pushU[i].set(0, 0, 0, 0)
-        this.pushT[i].set(0, 0, 0, 0)
+        this.pushU[i].set(0, 0, -1, -1)
         continue
       }
-      const grow = smooth(0, 0.35, now - p.born)
-      const s = grow * (p.released ? release(now - p.released, PUSH_RELEASE) : 1)
-      this.pushU[i].set(p.x, p.y, s, 0)
-      this.pushT[i].set(p.x, p.y, grow * (p.released ? release(now - p.released, PUSH_RELEASE_TEXT) : 1), 0)
-      if (s > 0.01) active = true
+      this.pushU[i].set(p.x, p.y, now - p.born, p.released ? now - p.released : -1)
+      // Still moving while the slowest particle has not settled back
+      if (!p.released || release(now - p.released, PUSH_RELEASE * INERTIA_MAX) > 0.01) active = true
     }
     for (let i = 0; i < NWAVE; i++) {
       const w = this.waves[i]
@@ -606,20 +626,34 @@ export class Space {
     return active
   }
 
-  /** Same displacement as the shader, for one point of the screen */
+  /** Same displacement as the shader, for one point of the screen (letters return with their own pace) */
   private blowAt(sx: number, sy: number, seed: number, slow = false): [number, number] {
-    const pushes = slow ? this.pushU : this.pushT
+    const tau = slow ? PUSH_RELEASE : PUSH_RELEASE_TEXT
     const waves = slow ? this.waveU : this.waveT
+    const t = this.time
     let ax = 0
     let ay = 0
     const rx = Math.cos(seed * 40)
     const ry = Math.sin(seed * 40)
-    for (const p of pushes) {
-      if (p.z <= 0.001) continue
+    const inertia = 0.7 + 0.7 * fract(seed * 5.13)
+    const reach = 0.8 + 0.45 * fract(seed * 3.17)
+    for (const p of this.pushU) {
+      if (p.z < 0) continue
+      const s = smooth(0, 0.35 * inertia, p.z) * (p.w < 0 ? 1 : release(p.w, tau * inertia))
+      if (s <= 0.001) continue
       const vx = sx - p.x
       const vy = sy - p.y
       const d = Math.hypot(vx, vy)
-      const k = p.z * PUSH_A * Math.exp(-(d * d) / (PUSH_R * PUSH_R))
+      const a = d > 0.5 ? Math.atan2(vy, vx) : 0
+      const ph = p.x * 0.013 + p.y * 0.007
+      const n =
+        0.5 * Math.sin(3 * a + t * 0.9 + ph) +
+        0.3 * Math.sin(5 * a - t * 1.3 + ph * 1.7) +
+        0.2 * Math.sin(2 * a + t * 0.55 - ph) +
+        0.45 * Math.sin(sx * 0.021 + t * 0.8) * Math.cos(sy * 0.017 - t * 0.6) +
+        0.25 * Math.sin((sx + sy) * 0.013 + t * 1.1)
+      const R = PUSH_R * reach * (1 + NOISE_AMP * n)
+      const k = s * PUSH_A * Math.exp(-(d * d) / (R * R))
       ax += (d > 0.5 ? vx / d : rx) * k
       ay += (d > 0.5 ? vy / d : ry) * k
     }
@@ -638,9 +672,11 @@ export class Space {
       ax += (d > 0.5 ? vx / d : rx) * ring * w.w
       ay += (d > 0.5 ? vy / d : ry) * ring * w.w
     }
-    const m = 0.55 + 0.9 * fract(seed * 13.7)
-    const j = (fract(seed * 7.31) - 0.5) * 0.9
-    return [ax * m - ay * j, ay * m + ax * j]
+    const m = 0.4 + 1.2 * fract(seed * 13.7)
+    const ang = (fract(seed * 7.31) - 0.5) * 0.9
+    const ca = Math.cos(ang)
+    const sa = Math.sin(ang)
+    return [(ax * ca - ay * sa) * m, (ax * sa + ay * ca) * m]
   }
 
   // --- Navigation ----------------------------------------------------------------------------------
@@ -667,6 +703,7 @@ export class Space {
     this.last = nowMs
     const now = nowMs / 1000
     const time = (nowMs - this.t0) / 1000
+    this.time = time
     const target = this.targetS()
     this.S = this.opts.reduced ? target : this.S + (target - this.S) * (1 - Math.exp(-dt * 4.2))
     if (Math.abs(target - this.S) < 0.0005) this.S = target
